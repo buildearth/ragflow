@@ -1,3 +1,4 @@
+import { ProcessingType } from '@/constants/knowledge';
 import { IRenameTag } from '@/interfaces/database/dataset';
 import {
   IFetchArtifactGraphRequestParams,
@@ -7,10 +8,9 @@ import {
   IFetchKnowledgeListRequestParams,
   IUpdateArtifactPageRequestBody,
 } from '@/interfaces/request/knowledge';
-import { ProcessingType } from '@/pages/dataset/dataset-overview/dataset-common';
 import api from '@/utils/api';
 import nextRequest from '@/utils/next-request';
-import registerServer from '@/utils/register-server';
+import registerServer, { registerNextServer } from '@/utils/register-server';
 import request from '@/utils/request';
 
 const {
@@ -268,6 +268,14 @@ export function deleteKnowledgeGraph(knowledgeId: string) {
 export const listDataset = (params?: IFetchKnowledgeListRequestParams) =>
   request.get(api.kbList, { params });
 
+// Fetch datasets by a set of IDs via the `ids` query param (comma-joined).
+// Used to echo back already-selected datasets whose names are not present
+// in the first page of the paginated list.
+export const listDatasetByIds = (ids: string[]) =>
+  request.get(api.kbList, {
+    params: { ids: ids.join(','), page_size: ids.length },
+  });
+
 export const datasetFilter = () => request.get(api.datasetFilter);
 
 export const updateKb = (datasetId: string, data: Record<string, any>) =>
@@ -278,6 +286,20 @@ export const runIndex = (datasetId: string, indexType: string) =>
 
 export const traceIndex = (datasetId: string, indexType: string) =>
   request.get(api.traceIndex(datasetId, indexType));
+
+// getDatasetCompilationStatus reads the Go scheduler compile-status contract
+// (GET /datasets/:id/compilation/status), used by API_PROXY_SCHEME=go/hybrid to
+// replace the legacy traceIndex task-progress endpoint. Route it through the
+// service-layer proxy (registerNextServer -> next-request) like the rest of the
+// *-service.ts HTTP proxies.
+const compilationStatusProxy = registerNextServer({
+  getDatasetCompilationStatus: {
+    url: (datasetId: string) => api.compilationStatus(datasetId),
+    method: 'get',
+  },
+} as const);
+export const getDatasetCompilationStatus = (datasetId: string) =>
+  compilationStatusProxy.getDatasetCompilationStatus(datasetId);
 
 // Using RESTful API: GET /api/v1/datasets/{dataset_id}/documents
 export const listDocument = (
@@ -419,8 +441,8 @@ export const getArtifactGraph = (
   params?: IFetchArtifactGraphRequestParams,
 ) => request.get(api.getArtifactGraph(datasetId), { params });
 
-export const getArtifactsAlteration = (datasetId: string) =>
-  request.get(api.artifactsAlteration(datasetId));
+export const getArtifactsAlteration = (datasetId: string, kind: string) =>
+  request.get(api.artifactsAlteration(datasetId), { params: { kind } });
 
 export const getArtifactsStructure = (
   datasetId: string,
